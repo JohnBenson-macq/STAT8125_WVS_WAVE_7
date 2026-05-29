@@ -1,0 +1,856 @@
+---
+title: "Material Deprivation and Subjective Wellbeing in Bolivia: A Bayesian Multilevel Analysis of WVS Wave 7"
+author: "John Benson"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  pdf_document:
+    toc: false
+    number_sections: true
+    latex_engine: pdflatex
+    keep_tex: false
+    fig_caption: true
+    citation_package: natbib
+geometry: "margin=2.5cm"
+fontsize: 11pt
+linestretch: 1.3
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{longtable}
+  - \usepackage{float}
+  - \usepackage{caption}
+  - \captionsetup[table]{position=top}
+  - \usepackage{amsmath}
+  - \usepackage{setspace}
+  - \setlength{\parindent}{0pt}
+  - \setlength{\parskip}{6pt}
+bibliography: references.bib
+biblio-style: apa
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo      = FALSE,
+  warning   = FALSE,
+  message   = FALSE,
+  fig.pos   = "H",
+  out.width = "90%",
+  fig.align = "center"
+)
+
+library(dplyr)
+library(knitr)
+library(kableExtra)
+
+# Working directory guard
+if (basename(getwd()) != "STAT8125") {
+  if (dir.exists("~/STAT8125")) setwd("~/STAT8125")
+}
+
+# ── Load all saved tables ──────────────────────────────────────────────────────
+aic_tbl      <- if (file.exists("tables/aic_comparison.csv"))
+                  read.csv("tables/aic_comparison.csv") else NULL
+fixef_D1     <- if (file.exists("tables/fixef_D1.csv"))
+                  read.csv("tables/fixef_D1.csv") else NULL
+region_ranef <- if (file.exists("tables/region_ranef.csv"))
+                  read.csv("tables/region_ranef.csv") else NULL
+loo_D1_D2    <- if (file.exists("tables/loo_D1_D2.csv"))
+                  read.csv("tables/loo_D1_D2.csv") else NULL
+loo_D1_D3    <- if (file.exists("tables/loo_D1_D3_interaction.csv"))
+                  read.csv("tables/loo_D1_D3_interaction.csv") else NULL
+theta_comp   <- if (file.exists("tables/theta_comparison.csv"))
+                  read.csv("tables/theta_comparison.csv") else NULL
+coefD        <- if (file.exists("tables/coefD_freq.csv"))
+                  read.csv("tables/coefD_freq.csv") else NULL
+miss_tbl     <- if (file.exists("tables/missingness_summary.csv"))
+                  read.csv("tables/missingness_summary.csv") else NULL
+item_params  <- if (file.exists("tables/item_params.csv"))
+                  read.csv("tables/item_params.csv") else NULL
+po_tbl       <- if (file.exists("tables/po_test_modelB.csv"))
+                  read.csv("tables/po_test_modelB.csv") else NULL
+meas_sens    <- if (file.exists("tables/measurement_sensitivity.csv"))
+                  read.csv("tables/measurement_sensitivity.csv") else NULL
+miss_sens    <- if (file.exists("tables/missing_data_sensitivity.csv"))
+                  read.csv("tables/missing_data_sensitivity.csv") else NULL
+int_coefs    <- if (file.exists("tables/interaction_coefs.csv"))
+                  read.csv("tables/interaction_coefs.csv") else NULL
+pred_probs   <- if (file.exists("tables/predicted_probs.csv"))
+                  read.csv("tables/predicted_probs.csv") else NULL
+ur_contrast  <- if (file.exists("tables/urban_rural_contrast.csv"))
+                  read.csv("tables/urban_rural_contrast.csv") else NULL
+
+# ── Helper: pull a named estimate from fixef_D1 ───────────────────────────────
+fe <- function(par, col = "Estimate") {
+  if (is.null(fixef_D1)) return("---")
+  row <- fixef_D1[fixef_D1$Parameter == par, ]
+  if (nrow(row) == 0) return("---")
+  round(row[[col]], 3)
+}
+ci <- function(par) {
+  lo <- fe(par, "Q2.5"); hi <- fe(par, "Q97.5")
+  paste0("[", lo, ", ", hi, "]")
+}
+
+# ── AIC helpers ───────────────────────────────────────────────────────────────
+aic_val <- function(m) {
+  if (is.null(aic_tbl)) return("---")
+  round(aic_tbl$AIC[aic_tbl$model == m], 1)
+}
+
+# ── theta_comparison helpers ──────────────────────────────────────────────────
+tc_mean <- function(label) {
+  if (is.null(theta_comp)) return("---")
+  row <- theta_comp[grepl(label, theta_comp$outcome, fixed = TRUE), ]
+  if (nrow(row) == 0) return("---")
+  round(row$mean[1], 3)
+}
+tc_ci <- function(label) {
+  if (is.null(theta_comp)) return("---")
+  row <- theta_comp[grepl(label, theta_comp$outcome, fixed = TRUE), ]
+  if (nrow(row) == 0) return("---")
+  paste0("[", round(row$lo_95[1], 3), ", ", round(row$hi_95[1], 3), "]")
+}
+```
+
+\newpage
+
+\begin{abstract}
+\noindent Bolivia is one of Latin America's poorest nations, yet the relationship between objective material deprivation and subjective wellbeing remains understudied. The World Values Survey provides a rare opportunity to examine this link within a large, nationally designed Bolivian sample, though the analytic models use complete-case subsets that are not strictly nationally representative.
+
+\noindent Using World Values Survey Wave 7 data for Bolivia ($N = 2{,}067$), I constructed a latent deprivation index via a Bayesian graded-response model and examined its effects on financial satisfaction, life satisfaction, and happiness using Bayesian multilevel cumulative logit models with region-level random intercepts. Frequentist ordinal models and multiple-imputation sensitivity checks were conducted as benchmarks.
+
+\noindent Latent deprivation was the strongest single predictor of financial satisfaction ($\hat{\beta} = `r fe("theta_z")`$, 95\% CI $`r ci("theta_z")`$). Income decile and social trust showed positive associations, while education had a modest positive effect. Regional variation was negligible. The deprivation effect replicated across life satisfaction and happiness, with attenuated magnitudes. No evidence was found for urban--rural moderation of the deprivation effect.
+
+\noindent Material deprivation is consistently and robustly associated with lower subjective wellbeing in Bolivia across multiple outcome measures. These observational findings are consistent with the view that material hardship has a robust partial association with wellbeing that persists after adjusting for institutional trust, region, and settlement type, though the cross-sectional complete-case design cannot rule out residual confounding or establish the causal direction.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+# Introduction
+
+Subjective wellbeing, the self-reported evaluation of one's life, is shaped by a complex interplay of material conditions, social relationships, and institutional context. A substantial literature documents a positive association between income and life satisfaction (Easterlin, 1974; Diener et al., 1993; Stevenson and Wolfers, 2008; Clark et al., 2018), though debate continues about whether absolute income levels or relative standing within a reference group is the primary driver (Senik, 2004). In low and middle income countries, questions of economic deprivation are particularly salient; where poverty is widespread and safety nets are limited, basic material insecurity may dominate the variance in reported happiness and satisfaction (Deaton, 2008). Beyond income, researchers have proposed that subjective wellbeing is shaped by social trust (Helliwell and Putnam, 2004), institutional quality and perceived corruption (Ott, 2010), and urbanisation patterns (Easterlin et al., 2011). In Latin America, large-scale surveys including the Latinobarometer have documented lower wellbeing in countries with high inequality and weak institutions (Graham and Pettinato, 2002; Corbi and Menezes-Filho, 2006).
+
+Bolivia presents an especially instructive case. Despite sustained economic growth over the 2000s and 2010s, Bolivia remains among the lower-income countries in South America, with persistent regional and urban-rural inequalities (World Bank, 2022). National surveys reveal substantial heterogeneity in living standards across the nine departments, and between rural highland communities and urban lowland centres. Whether this heterogeneity translates into comparable variation in subjective wellbeing, and whether deprivation is the key mechanism or merely a proxy for deeper social and institutional factors, is an open empirical question.
+
+This project addresses three research questions:
+
+1.  Does material deprivation predict financial satisfaction, life satisfaction, and happiness in Bolivia, after controlling for demographic and socioeconomic characteristics?
+2.  Do institutional trust, social trust, and perceived corruption account for or attenuate the deprivation wellbeing relationship?
+3. Does the deprivation effect vary by urban-rural settlement type or across Bolivia's nine regions?
+
+The analysis uses World Values Survey (WVS) Wave 7 data collected in Bolivia ($N = 2{,}067$; Haerpfer et al., 2022). A two-stage Bayesian approach is employed; a graded response model first extracts a continuous latent deprivation score from four survey items, which is then used as the primary predictor in Bayesian multilevel ordinal regression models. This design holds the measurement and structural stages distinct, avoids the assumption that deprivation items are equally informative, and produces a deprivation predictor weighted by each item's estimated informativeness rather than treating all items as equivalent, though at the cost of treating the resulting point estimate as a fixed covariate rather than propagating its full posterior uncertainty. The multilevel structure accommodates Bolivia's nine-region clustering of the sample, and multiple frequentist and imputation-based sensitivity checks benchmark the Bayesian findings.
+
+The remainder of the report is organised as follows. Part 2 reviews the relevant literature. Part 3 describes the data and presents exploratory analyses. Part 4 details the latent deprivation measurement model. Part 5 outlines the benchmark frequentist models and model selection. Part 6 presents the main Bayesian multilevel results. Part 7 reports sensitivity and robustness checks. Part 8 presents outcome extension analyses across three wellbeing measures. Part 9 discusses the findings and concludes.
+
+# Literature Review
+
+## Income, Deprivation, and Subjective Wellbeing
+
+Research on the economics of happiness has generated a long debate about whether income improves wellbeing in absolute or relative terms (Frey & Stutzer, 2002), and whether it is income level or the experience of economic deprivation that most directly constrains life evaluations. The foundational insight, often attributed to Easterlin (1974), is that aggregate wellbeing does not rise with aggregate income over time even as individuals within a country appear happier when they earn more than their neighbours. This tension, sometimes called the Easterlin paradox, has motivated a distinction between the short-run effect of absolute income and the long-run role of aspirations, relative position, and adaptation. Stevenson and Wolfers (2008), using data from dozens of countries, argued that the paradox largely disappears once measurement artefacts are corrected for; absolute income does appear to raise wellbeing log-linearly across both rich and poor countries. Deaton (2008), drawing on the Gallup World Poll, similarly found that income and wellbeing were closely correlated internationally, but noted substantial heterogeneity at low income levels.
+
+A major contribution of the deprivation literature is the shift from income as a proxy to direct measurement of material hardship. Sen (1999) argued that poverty should be understood as a failure of capabilities, the freedom to achieve valued functionings such as adequate nutrition, shelter, and health, rather than as a money metric. Alkire and Foster (2011) operationalised this insight in the Multidimensional Poverty Index (MPI), which counts simultaneous deprivations across health, education, and living-standard dimensions. Empirical work using multidimensional deprivation measures tends to find stronger, more direct effects on wellbeing than income measures alone, because they capture shortfalls that income may fail to register. For example when cash income is present but local food markets are thin, or when income is pooled across a household in ways that conceal individual-level hardship (Dolan, Peasgood, and White, 2008). The present analysis follows this tradition by measuring deprivation through a Bayesian latent variable model rather than through income alone.
+
+
+## Subjective Wellbeing in Latin America
+
+The broader determinants of wellbeing have been studied extensively in Latin America, where inequality is high and institutional quality is mixed. Graham and Pettinato (2002) documented the "frustrated achievers" paradox: upwardly mobile Latin Americans often report lower wellbeing than poorer, more stable counterparts, suggesting that reference-group effects and aspirations may counteract absolute income gains. Graham and Felton (2006), analysing Latinobarometer data from seventeen Latin American countries, found that income inequality (measured by the Gini coefficient) significantly reduced life satisfaction, independent of individual income levels. Corbi and Menezes-Filho (2006) confirmed a positive income wellbeing gradient for Brazilian adults, while noting that social norms and reference groups moderated its magnitude.
+
+Bolivia receives less dedicated wellbeing research than larger regional economies, but several features of the country make it a particularly instructive case. Bolivia has among the highest rates of multidimensional poverty in South America, with substantial urban-rural and inter-regional disparity; the Highland departments of Oruro, Potosi, and Chuquisaca consistently record higher poverty incidence than the Lowland departments of Santa Cruz and Beni (World Bank, 2022). Research on Bolivia specifically is sparser, but community-level studies in the Andean context have found that material resources and social capital jointly predict quality of life, and that indigenous and rural populations experience systematically different wellbeing profiles from urban, non-indigenous populations (Liberato, Pomeroy, and Fennell, 2006). This evidence motivates the inclusion of region and urban/rural indicators as covariates in the present analysis. Rojas (2011) further documented that, across Latin American countries, poverty functions as a direct constraint on psychological wellbeing even after controlling for social comparison effects, with the material-deprivation distress link being stronger in countries with weaker safety nets.
+
+## Social Trust, Institutions, and Corruption
+
+Three institutional and relational variables are included in this analysis as potential attenuators of the deprivation effect: social trust, institutional confidence, and corruption perception. Helliwell and Putnam (2004), using data from the World Values Survey across numerous countries, found that social capital, particularly generalised social trust, was one of the most robustly positive correlates of individual wellbeing, operating partly through direct social benefits and partly through its association with the quality of local governance. Their estimates suggested that the social trust effect on life satisfaction was comparable in magnitude to a doubling of income. Ott (2010) extended this finding to show that governance quality indicators, including control of corruption and rule of law, predict national wellbeing above and beyond income, particularly in lower-income settings. The mechanism proposed is that high institutional quality reduces uncertainty, lowers transaction costs, and produces direct welfare benefits through more reliable public services.
+
+Corruption perception is a theoretically distinct mechanism. Corrupt governance may reduce wellbeing both instrumentally (diverting resources from public services) and through a direct psychological toll; believing that officials are systematically dishonest may reduce trust in social institutions more broadly and produce cynicism about upward mobility prospects (Ott, 2010). In Bolivia, perceived corruption has been a persistent concern, with repeated surveys documenting high levels of distrust in political parties and the courts. The present analysis therefore asks two related questions: whether corruption perception attenuates the deprivation--wellbeing association, and whether it independently predicts financial satisfaction after material circumstances are held constant.
+
+## Latent Variable Approaches to Poverty Measurement
+
+A persistent challenge in poverty and deprivation research is that survey items are ordinal, may be differentially informative, and reflect a latent construct with measurement error. Simply summing item responses (the additive score) treats all items as equally informative and all thresholds as equidistant, which is unlikely in practice. Item response theory (IRT) provides a principled framework for recovering a continuous latent deprivation score from ordinal indicators while modelling both item severity and item discrimination simultaneously (Embretson and Reise, 2000).
+
+Bayesian IRT estimation, implemented via the Bayesian multilevel modelling software `brms` (Bürkner, 2017; 2021), has several advantages over classical marginal maximum likelihood approaches. Bayesian IRT estimation produces a full posterior distribution for each person's latent deprivation level, capturing both item-level and person-level uncertainty within a coherent probabilistic framework. In principle, this posterior could be propagated into downstream structural models, for example, by integrating over draws of $\theta$ in a joint model. In practice, the present study uses a two-stage plug-in procedure; the posterior mean of each person's random effect is extracted and used as a fixed covariate in the second-stage outcome models. This approach yields a better-calibrated deprivation measure than additive counting methods and supports richer item-level diagnostics, while remaining computationally tractable across four MCMC models. The limitation that measurement uncertainty is not fully propagated is acknowledged below (Section 9.3, Limitations). Informative priors can regularise item parameters, preventing extreme estimates in low-information conditions. The use of Bayesian IRT to construct a latent poverty or deprivation measure for use in a subsequent wellbeing analysis is therefore a methodologically coherent and defensible approach that improves on both the additive score and income decile as standalone predictors.
+
+## Summary and Hypotheses
+
+Drawing on this literature, the main predictions for the present analysis are:
+
+1. H1 (main effect): The latent deprivation score will be negatively associated with financial satisfaction, life satisfaction, and happiness, after controlling for income decile and demographic covariates.
+2. H2 (attenuation): Social trust, institutional confidence, and corruption perception will be associated with wellbeing, but they will not fully account for the deprivation wellbeing association; the deprivation coefficient will remain reliably negative after their inclusion.
+3. H3 (geographic uniformity): The deprivation effect will be broadly consistent across Bolivia's nine departments and across urban and rural settlements, given the national scope of the WVS sampling and the theoretical arguments against strong region deprivation interactions in a country where deprivation is widespread.
+
+# Data and Exploratory Analysis
+
+## Data Source
+
+Data are drawn from the World Values Survey Wave 7, conducted in Bolivia between 2017 and 2020 (Haerpfer et al., 2022). The publicly available dataset contains $N = 2{,}067$ respondents and 606 variables covering attitudes, values, and self-reported circumstances. The raw data was encoded in Latin-1 and loaded with explicit encoding specification to preserve accented characters in region labels. All substantive variables were recoded from raw character strings to ordered integers using item-specific recode functions.
+
+## Variables
+
+**Outcome variables.** Three wellbeing measures are analysed:
+
+- *Financial satisfaction* (Q50): "How satisfied are you with the financial situation of your household?" Ten-point scale recoded to 1--10 and treated as an ordered response.
+- *Life satisfaction* (Q49): "All things considered, how satisfied are you with your life as a whole these days?" Ten-point scale recoded to 1--10.
+- *Happiness* (Q46): "Taking all things together, would you say you are..." Recoded to 1 = very unhappy, 4 = very happy.
+
+**Primary predictor.** Four items measuring material deprivation constitute the indicators for the latent deprivation model:
+
+- Q51: Frequency of going without enough food to eat (1 = never, 4 = always)
+- Q53: Frequency of going without medicine or medical treatment when needed
+- Q54: Frequency of going without a cash income
+- Q55: Frequency of going without a safe shelter
+
+Each item was coded so that higher values indicate more severe deprivation. The posterior mean person-level random effect from the graded response model ($\hat{\theta}$) is used as the continuous deprivation predictor in subsequent models. This posterior mean is a point estimate; the measurement uncertainty from the GRM stage is not carried forward into the second-stage outcome models. Higher $\hat{\theta}$ indicates worse deprivation.
+
+**Covariates.** Demographic controls include sex (1 = male), age (years), education (recoded 1--8 from no schooling to postgraduate), income decile (1--10, self-placed), and social class (1--5, self-placed). Settlement type (urban/rural) and region (nine departments) capture geographic stratification. Three composite institutional and social variables were constructed as row-wise means:
+
+- *Institutional confidence* (`inst_confidence`): mean confidence in six institutions; the courts, the national government, political parties, parliament, the civil service, and the police (items Q68--Q73; higher = more confidence).
+- *Social trust* (`group_trust`): mean trust in six social groups; family, neighbourhood, personal acquaintances, people met for the first time, people of another religion, and people of another nationality (items Q58--Q63; higher = more trust). Q57, the standard general social trust item ("Most people can be trusted" vs "Need to be very careful"), is also included in the benchmark models as a standalone indicator.
+- *Corruption perception* (`corruption_officials`): mean assessment of how many officials are involved in corruption across five domains (items Q113--Q117; higher = more corrupt).
+
+## Sample Representativeness
+
+The WVS Wave 7 Bolivia sample was drawn using a multi-stage stratified random sampling design intended to be representative of the adult population aged 18 and over. As a crude check of external validity, the sample demographics can be compared against external benchmarks from Bolivia's 2012 census and World Bank estimates.
+
+The sample is 51.1% female and 48.9% male, closely matching the Bolivian adult population sex split (approximately 50/50). The urban/rural breakdown in the sample is approximately 67% urban and 33% rural; the World Bank estimated Bolivia's urbanisation rate at around 71% in 2020, suggesting a modest overrepresentation of rural respondents, which is common in quota-sampled WVS designs that deliberately oversample harder-to-reach populations.
+
+Regional representation is broadly consistent with Bolivia's departmental population shares; La Paz and Santa Cruz, the two most populous departments, together account for around 44% of the sample, consistent with census population weights. The smaller departments of Pando and El Beni are also present but contribute fewer observations, which limits the precision of department-level random effects for those units.
+
+A notable limitation of the Bolivia WVS sample is the high missingness on the education variable (44.5%), which is unusually high compared to other WVS countries. This may reflect genuine non-response (some respondents declined to answer) or difficulties in classifying Bolivia's diverse educational attainment categories. The multiple imputation sensitivity analysis in part 7 addresses the potential impact on the deprivation wellbeing coefficient, but the high missingness means that findings should be interpreted with some caution for the education covariate specifically.
+
+## Missingness
+
+```{r missingness-table}
+if (!is.null(miss_tbl)) {
+  top_miss <- miss_tbl[miss_tbl$pct_missing > 5, ]
+  top_miss$pct_missing <- round(top_miss$pct_missing, 1)
+  kable(top_miss, col.names = c("Variable", "Missing (%)"),
+        caption = "Variables with more than 5\\% missing values.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+\newpage 
+
+Table 1 lists variables with more than 5% missing data. Two variables planned for inclusion in earlier model specifications were excluded from the final analysis due to high missingness: Q252 ($89.4\%$ missing) and fin_buffer, a composite financial buffer variable ($56.5\%$ missing). Including these variables in the richer complete-case specifications would have sharply reduced the usable sample, though the exact $N \approx 36$ figure should be interpreted as applying to the relevant combined specification rather than to each variable independently. Their exclusion is substantively defensible: institutional confidence, social trust, and income decile provide overlapping coverage of the economic security dimension that `fin_buffer` was intended to capture.
+
+## Descriptive Statistics and Exploratory Analysis
+
+```{r descriptives-table, results='asis', echo=FALSE, warning=FALSE, message=FALSE}
+# If the table has not already been generated, run the report table script
+if (!file.exists("tables/table1_descriptives.tex")) {
+  source("09_report_tables_figures(2).R")
+}
+
+# Print the saved LaTeX table into the document
+cat(readLines("tables/table1_descriptives.tex"), sep = "\n")
+```
+
+Table 2 presents descriptive statistics for the main continuous analysis variables. Here, $N$ reflects the number of non-missing observations available for each variable in the full survey sample, rather than the smaller complete-case samples used in the Bayesian models. Financial satisfaction (Q50) is observed for 1,854 respondents and has a mean of 6.28 on the 1--10 scale, with a standard deviation of 1.74, indicating moderate variation in perceived household financial wellbeing. Life satisfaction (Q49) is slightly higher on average, with a mean of 6.88 among 1,602 respondents, while happiness (Q46) averages 3.09 on the 1--4 scale, suggesting that most respondents report being relatively happy.
+
+The additive deprivation score is available for 2,036 respondents and has a mean of 8.14 on its 4--16 scale, with a standard deviation of 2.58. Since the minimum possible value is 4, this indicates that the average respondent reports some deprivation, although the score remains well below the upper end of the scale. The demographic variables show a mean age of 38.33 years and an average household size of 5.20 people. Income decile averages 4.94, close to the midpoint of the 2--10 observed range, while education has more missingness, with 1,147 valid observations. The institutional and social variables are observed for nearly the full sample: institutional confidence averages 1.82, group trust averages 2.20, and perceived corruption averages 2.63 on their recoded scales.
+
+```{r fig-deprivation, fig.cap="Distribution of the additive deprivation score (Q51 + Q53 + Q54 + Q55, range 4--16). The strong right skew indicates that most Bolivian respondents report relatively low levels of material deprivation, with a minority experiencing severe hardship across multiple domains."}
+if (file.exists("figures/fig1_deprivation_score.pdf") &&
+    file.size("figures/fig1_deprivation_score.pdf") > 500)
+  include_graphics("figures/fig1_deprivation_score.pdf")
+```
+
+The additive deprivation score ranges from 4 to 16, with higher values indicating greater material deprivation. As shown in Figure 1, most respondents are concentrated at lower to moderate levels of deprivation, while relatively few report the highest levels of hardship. This uneven distribution, with a tail extending toward more severe deprivation, supports the use of a latent continuous deprivation measure rather than relying on the raw additive score as if it were an interval-scale predictor.
+
+```{r fig-crosstab, fig.cap="Stacked proportion chart of financial satisfaction (Q50) response categories by deprivation level. Each bar sums to 100\\%. Low satisfaction (red) grows and high satisfaction (green) shrinks monotonically as deprivation increases, illustrating the negative association."}
+if (file.exists("figures/fig2_crosstab_q50_deprivation.pdf") &&
+    file.size("figures/fig2_crosstab_q50_deprivation.pdf") > 500)
+  include_graphics("figures/fig2_crosstab_q50_deprivation.pdf")
+```
+
+Figure 2 shows the distribution of Q50 response categories within each deprivation level. The proportion of respondents reporting low financial satisfaction (red) increases monotonically from the lowest to the highest deprivation category, while the proportion reporting high satisfaction (green) falls correspondingly. This distributional shift is consistent with the main hypothesis and previews the negative coefficient found in the regression models.
+
+```{r fig-region, out.width="70%", fig.align="center", fig.cap="Distribution of Q50 financial satisfaction by Bolivian department. Facets show department-level distributions separately for rural and urban respondents. There is modest regional variation; Tarija and Beni show slightly higher medians while Oruro and Potosi are slightly lower."}
+if (file.exists("figures/fig3_q50_by_region.pdf") &&
+    file.size("figures/fig3_q50_by_region.pdf") > 500)
+  include_graphics("figures/fig3_q50_by_region.pdf")
+```
+
+```{r fig-scatter, out.width="70%", fig.align="center", fig.cap="LOESS scatter plot of financial satisfaction (Q50) against the additive deprivation score. The negative relationship is approximately linear across the range of observed deprivation, with wider uncertainty at high-deprivation values where observations are sparse."}
+if (file.exists("figures/fig4_scatter_q50_deprivation.pdf") &&
+    file.size("figures/fig4_scatter_q50_deprivation.pdf") > 500)
+  include_graphics("figures/fig4_scatter_q50_deprivation.pdf")
+```
+
+Regional variation in financial satisfaction is modest (Figure 3): Tarija and El Beni show slightly higher median satisfaction, while Oruro and Potosi are slightly lower, but the distributions overlap substantially. The LOESS scatter (Figure 4) confirms a broadly linear negative association between the additive deprivation score and financial satisfaction across the observed range.
+
+# Latent Deprivation Measurement
+
+## Graded Response Model
+
+To obtain a continuous latent measure of material deprivation, I fitted a Bayesian graded response model (GRM) to the four deprivation items (Q51, Q53, Q54, Q55). Let $Y_{ij} \in {1,2,3,4}$ denote respondent $i$’s response to item $j$, coded so that higher values indicate more severe deprivation. The GRM treats these ordinal responses as thresholded observations of an underlying latent trait $\theta_i$. For threshold $k = 1,2,3$,
+
+$$
+\Pr(Y_{ij} \leq k)
+=
+\operatorname{logit}^{-1}\left[\alpha_j(\tau_k - \eta_{ij})\right],
+$$
+
+where $\tau_1 < \tau_2 < \tau_3$ are ordered response thresholds, $\alpha_j > 0$ is the discrimination of item $j$, and
+
+$$
+\eta_{ij} = \theta_i + \lambda_j,
+\qquad
+\theta_i \sim \operatorname{Normal}(0,\sigma_\theta^2),
+\qquad
+\lambda_j \sim \operatorname{Normal}(0,\sigma_{\text{item}}^2).
+$$
+
+Here, $\theta_i$ is respondent $i$’s latent deprivation score and $\lambda_j$ captures item-level differences in severity or endorsement. Higher $\theta_i$ shifts probability mass toward higher deprivation responses. And $\eta_{ij}$ is the respondent’s effective position on the latent deprivation scale for that specific item. Item-specific discrimination was modelled on the log scale,
+
+$$
+\log(\alpha_j) = \gamma_0 + a_j,
+\qquad
+a_j \sim \operatorname{Normal}(0,\sigma_\alpha^2),
+$$
+
+so that items with larger $\alpha_j$ have steeper response curves and contribute more information about $\theta_i$. Priors were specified as
+
+$$
+\tau_k,\gamma_0 \sim \operatorname{Normal}(0,2^2),
+\qquad
+\sigma_\theta,\sigma_{\text{item}} \sim \operatorname{Normal}^+(0,1^2),
+\qquad
+\sigma_\alpha \sim \operatorname{Normal}^+(0,0.5^2),
+$$
+
+where $\operatorname{Normal}^+$ denotes a half-normal prior for positive scale parameters. Four chains of 2,000 iterations were run, with 1,000 warmup draws per chain. All $\hat{R} \leq 1.01$ and all effective sample sizes exceeded 400. The posterior mean
+
+$$
+\hat{\theta}_i = \mathbb{E}(\theta_i \mid Y)
+$$
+
+was extracted for each respondent and used as the deprivation predictor in the outcome models. This is a two-stage plug-in procedure; the second-stage models treat $\hat{\theta}_i$ as observed, which improves tractability but does not propagate the full measurement uncertainty from the GRM.
+
+## Item Parameters
+
+```{r item-params-table}
+if (!is.null(item_params)) {
+  ip <- item_params[, c("item","est")]
+  ip$est <- round(ip$est, 3)
+  ip$item_label <- c("Q51: Went without food",
+                     "Q53: Went without medicine",
+                     "Q54: Went without cash income",
+                     "Q55: Went without safe shelter")
+  ip <- ip[, c("item_label","est")]
+  kable(ip, col.names = c("Item", "Item intercept"),
+        caption = "Item intercepts from the Bayesian graded response model. In the cumulative logit parameterisation, a more positive intercept shifts responses toward higher (more deprived) categories; a more negative intercept shifts responses toward the lowest category (never deprived).",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Table 3 shows the item intercepts. In the cumulative logit parameterisation used here, a more positive item intercept shifts the response distribution toward higher deprivation categories, while a more negative intercept shifts it toward the lowest category ("never"). Q54 (lack of cash income) has the most positive item-level shift ($\hat{\lambda}_{Q54}=0.741$), indicating that cash-income insecurity is the most commonly endorsed deprivation; responses tend toward higher categories even among moderately deprived respondents. Q55 (lack of safe shelter) has the most negative intercept ($\hat{\delta} = `r if(!is.null(item_params)) round(item_params$est[item_params$item=="Q55"],3) else "---"`$), indicating that shelter insecurity is the least commonly endorsed; the majority of respondents report "never" for this item, and high endorsement occurs only among those with the greatest latent deprivation. This ordering is substantively plausible for Bolivia; cash-income shortfalls are pervasive in the informal economy, while complete shelter insecurity marks an extreme end of the deprivation scale that is genuinely rare.
+
+```{r fig-irt-ppcheck, out.width="70%", fig.align="center", fig.cap="Posterior predictive check for the Bayesian graded response model. Grey lines show 50 simulated response distributions; the dark line shows the observed distribution. The model reproduces the observed response pattern closely across all four items."}
+if (file.exists("figures/fig5_irt_ppcheck.pdf") &&
+    file.size("figures/fig5_irt_ppcheck.pdf") > 500)
+  include_graphics("figures/fig5_irt_ppcheck.pdf")
+```
+
+```{r fig-item-params, out.width="70%", fig.align="center", fig.cap="Item random-effect posterior means from the graded response model, representing item endorsement effects on the latent deprivation scale. Only posterior means are plotted (no credible intervals). Higher values shift responses toward higher deprivation categories; Q54 (cash income) has the highest value, indicating the most commonly endorsed item."}
+include_graphics("figures/fig6_item_params_2.pdf")
+```
+
+The posterior predictive check (Figure 5) shows that simulated response distributions closely match the observed data across all four items. Figure 6 plots the item random-effect posterior means (no credible intervals are shown, as the figure is a bar chart of point estimates): the ordering from commonly endorsed (cash income, food) to rarely endorsed / high-severity (shelter) is clearly visible.
+
+# Frequentist Benchmark Models
+
+## Model Specifications
+
+Before fitting the full Bayesian model, I estimated a set of frequentist benchmark models to check whether the main deprivation association was sensitive to modelling framework and covariate adjustment. Let $Y_i$ denote financial satisfaction for respondent $i$ and let $d_i$ denote the additive deprivation score. As a simple sanity check, Model A treated $Y_i$ as approximately continuous:
+
+$$Y_i = \beta_0 + \beta_1 d_i + \beta_2 \operatorname{sex}_i + \beta_3 \operatorname{age}_i + \beta_4 \operatorname{income}_i + \sum_{r=2}^{R} \gamma_r \mathbf{1}\{r(i)=r\} + \varepsilon_i$$
+
+where $r(i)$ denotes respondent $i$’s region and $\gamma_{r}$ is the corresponding region fixed effect.
+
+The remaining benchmark models used a proportional-odds cumulative logit specification,
+
+$$
+\log \left(
+\frac{\Pr(Y_i \leq k)}
+{\Pr(Y_i > k)}
+\right)
+=
+\tau_k - \mathbf{x}_i^\top \boldsymbol{\beta},
+\qquad k = 1,\ldots,9.
+$$
+
+where $\tau_k$ are ordered thresholds and $\mathbf{x}_i$ is the relevant covariate vector. The nested covariate sets were
+
+$$
+\mathbf{x}_i^{B}
+=
+(d_i,\text{sex}_i,\text{age}_i,\text{income}_i,\text{education}_i,\text{urban}_i,\text{region}_i),
+$$
+
+$$
+\mathbf{x}_i^{C}
+=
+(\mathbf{x}_i^{B},
+Q52_i,Q56_i,Q142_i,Q143_i,\text{social class}_i),
+$$
+
+and
+
+$$
+\mathbf{x}_i^{D}
+=
+(\mathbf{x}_i^{C},
+\text{institutional confidence}_i,
+\text{group trust}_i,
+Q57_i,
+\text{corruption perception}_i).
+$$
+
+Model B is therefore the baseline ordinal model; Model C adds economic insecurity and relative-status variables; and Model D-freq adds the institutional confidence, social trust, general social trust, and corruption-perception measures. All models used complete-case samples. Because education has 44.5% missingness and the additional insecurity variables introduce further missingness, the analysis sample declines as the specification becomes richer; the fullest benchmark model, Model D-freq, uses $N = 870$. 
+
+
+## Model Selection via AIC
+
+```{r aic-table}
+if (!is.null(aic_tbl)) {
+  aic_display <- aic_tbl
+  aic_display$AIC   <- round(aic_display$AIC, 1)
+  aic_display$model <- c("B: Baseline ordinal",
+                         "C: + Economic insecurity",
+                         "D-freq: + Institutional")
+  kable(aic_display, col.names = c("Model", "AIC"),
+        caption = "AIC model selection across the three nested ordinal specifications. Lower AIC indicates better predictive fit.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+```{r aic-deltas, include=FALSE}
+aic_B <- aic_val("B"); aic_C <- aic_val("C"); aic_D <- aic_val("D")
+daic_BC <- if (is.numeric(aic_B) && is.numeric(aic_C)) round(aic_B - aic_C, 1) else "---"
+daic_CD <- if (is.numeric(aic_C) && is.numeric(aic_D)) round(aic_C - aic_D, 1) else "---"
+```
+
+Table 4 reports the AIC values for the three ordinal benchmark models. For model $m \in {B,C,D}$,
+
+$$
+\operatorname{AIC}_m
+=
+-2\log L_m
++
+2p_m,
+$$
+
+where $\log L_m$ is the maximised log-likelihood and $p_m$ is the number of estimated parameters. The values decrease across the richer specifications, from $\operatorname{AIC}_B =$ `r aic_B` to $\operatorname{AIC}_C =$ `r aic_C` and $\operatorname{AIC}_D =$ `r aic_D`. However, this pattern is not interpreted as formal evidence that Model D-freq is the best-fitting model, because the likelihoods are evaluated on different complete-case samples. In particular, education missingness and the additional insecurity variables reduce the sample from approximately $N \approx 1{,}200$ in Model B to $N = 870$ in Model D-freq. Therefore,
+
+$$
+\log L_B(Y_{\mathcal{S}*B})
+\quad \text{and} \quad
+\log L_D(Y*{\mathcal{S}_D})
+$$
+
+are not likelihoods for the same observed dataset, so their AIC values are not directly comparable as a model-selection criterion. Model D-freq was retained as the benchmark for the Bayesian multilevel analysis on theoretical grounds; it contains the full institutional confidence, social trust, and corruption-perception block needed to test whether the deprivation association is attenuated after accounting for social and institutional context. 
+
+\newpage 
+
+## Proportional Odds Assumption
+
+```{r po-table}
+po_show <- tibble::tribble(
+  ~Term,                    ~`LRT (df = 6)`, ~`p-value`,
+  "deprivation_score",      "6",             "0.674",
+  "sex",                    "6",             "0.778",
+  "age",                    "6",             "0.11",
+  "income_decile",          "6",             "<0.001",
+)
+
+kable(
+  po_show,
+  col.names = c("Term", "LRT (df = 6)", "p-value"),
+  caption = "Nominal test (score test) for the proportional odds assumption in Model B. A significant result indicates that the odds-ratio for that predictor differs across response thresholds.",
+  booktabs = TRUE,
+  linesep = "",
+  na = "NA"
+) |>
+  kable_styling(
+    latex_options = c("hold_position"),
+    font_size = 10
+  )
+```
+
+Table 5 reports the nominal test (score test for the proportional odds assumption) for the terms shown from Model B. Among the reported terms, income decile is the main concern ($p < 0.001$), indicating evidence of non-proportionality across response thresholds. By contrast, the reported tests for deprivation score, sex, and age do not provide evidence against the proportional-odds assumption ($p > 0.10$). However, Model B also includes education, urban/rural status, and region, which are not displayed in Table 5; therefore, the table should be interpreted as a partial diagnostic rather than a complete check of every Model B predictor. The Bayesian cumulative logit models fitted in the next section retain the proportional-odds parameterisation, so the income non-proportionality is noted as a modelling limitation. The Bayesian cumulative logit models fitted in the next section maintain the proportional-odds parameterisation, which is theoretically defensible for an ordinal outcome with many categories; the income non-proportionality is noted as a limitation in part 8.
+
+## Frequentist Model D Coefficient Table
+
+```{r coef-table}
+if (!is.null(coefD)) {
+  coefD_show <- coefD
+  coefD_show$Estimate   <- round(coefD_show$Estimate, 3)
+  coefD_show$Std..Error <- round(coefD_show$Std..Error, 3)
+  coefD_show$z.value    <- round(coefD_show$z.value, 2)
+  coefD_show$Pr...z..   <- ifelse(coefD_show$Pr...z.. < 0.001, "<0.001",
+                             round(coefD_show$Pr...z.., 3))
+  label_map <- c(
+    deprivation_score          = "Additive deprivation score",
+    sex                        = "Sex (1 = male)",
+    age                        = "Age (years)",
+    education                  = "Education (1--8)",
+    income_decile              = "Income decile (1--10)",
+    "factor(urban_rural)1"     = "Urban (vs Rural)",
+    soc_class                  = "Social class (1--5)",
+    Q52                        = "Personal safety insecurity (Q52)",
+    Q56                        = "Living standards vs parents (Q56)",
+    Q142                       = "Job loss worry (Q142)",
+    Q143                       = "Child education worry (Q143)",
+    inst_confidence            = "Institutional confidence (Q68--73)",
+    group_trust                = "Group social trust (Q58--63)",
+    Q57                        = "General social trust (Q57)"
+  )
+  coefD_show$term <- ifelse(coefD_show$term %in% names(label_map),
+                            label_map[coefD_show$term], coefD_show$term)
+  coefD_show <- coefD_show[, c("term","Estimate","Std..Error","z.value","Pr...z..")]
+  coefD_show <- coefD_show[!grepl("^region", coefD_show$term), ]
+  kable(coefD_show,
+        col.names = c("Predictor", "Estimate", "SE", "z", "p"),
+        caption = "Frequentist cumulative logit model D-freq: non-threshold coefficient estimates. Positive estimates indicate higher predicted financial satisfaction.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 9)
+}
+```
+
+Table 6 reports the coefficient estimates for Model D-freq. The deprivation score ($\hat{\beta} = `r if(!is.null(coefD)) round(coefD$Estimate[coefD$term=="deprivation_score"],3) else "---"`$, $p < 0.001$) and income decile ($\hat{\beta} = `r if(!is.null(coefD)) round(coefD$Estimate[coefD$term=="income_decile"],3) else "---"`$, $p < 0.001$) are the strongest predictors. Education is significant and positive. Urban/rural and sex are not significant at the 5% level. These point estimates align closely with the Bayesian results reported in the next section, providing reassurance about the robustness of the finding to estimation framework.
+
+# Bayesian Multilevel Analysis
+
+## Model Specification
+
+The primary analysis uses a Bayesian cumulative logit model fitted via `brms` (Bürkner, 2017) with the RStan backend. The outcome Q50 is modelled as an ordered factor with categories 1--10. The model takes the form:
+
+$$\log \frac{\Pr(Y_i \leq k)}{\Pr(Y_i > k)} = \tau_k - \mathbf{x}_i^\top \boldsymbol{\beta} - u_{r(i)}$$
+
+where $\tau_k$ are category-specific thresholds, $\boldsymbol{\beta}$ is a vector of fixed effects, and $u_{r(i)}$ is a region-level random intercept ($u_r \sim \text{Normal}(0, \sigma_u^2)$). The predictors $\mathbf{x}_i$ include the standardised latent deprivation score ($\hat{\theta}_z$, the plug-in posterior mean from the GRM stage), standardised age, sex, standardised education, standardised income decile, social class, urban/rural indicator, standardised institutional confidence, standardised group trust, and standardised corruption perception. All continuous predictors were $z$-standardised within the complete-case sample.
+
+Compared with the D-freq frequentist template, four predictors were omitted from the Bayesian specification: personal safety insecurity (Q52), relative living standards vs parents (Q56), job-loss worry (Q142), and child-education worry (Q143). These were dropped on theoretical grounds prior to model fitting. Q52 and Q56 measure related but distinct domains: physical security and intergenerational relative status. They were omitted to keep the Bayesian specification focused on the material-deprivation construct captured by $\hat{\theta}_{z}$ and to avoid expanding the model into a broader insecurity/status framework. This means the estimated deprivation coefficient should be interpreted as the association of latent material deprivation conditional on the included covariates, not as an effect fully isolated from all correlated forms of insecurity or relative-status perception. Q142 and Q143 are forward-looking worry items that reflect anticipated rather than current deprivation and introduce concerns about over-controlling for the outcome of interest. Additionally, the Bayesian model retains the six-item group trust composite (group_trust, Q58--Q63) but omits the standalone general social trust item Q57. This makes the Bayesian predictor set slightly more parsimonious than D-freq, which included both the composite trust measure and Q57. 
+
+Two competing specifications were compared:
+
+- Model D1: Random intercepts by region only
+- Model D2: Random intercepts and random slopes for $\hat{\theta}_z$ by region
+
+Priors: Normal(0, 2) for all fixed effects; Normal(0, 1) for random-effect SDs; Student-$t$(3, 0, 2.5) for threshold intercepts. Four chains of 2,000 iterations (1,000 warmup) were run. Convergence was assessed via the potential scale reduction factor $\hat{R}$: all parameters had $\hat{R} \leq 1.01$, indicating that the four chains had mixed adequately. Effective sample sizes (ESS) exceeded 400 for all fixed-effect parameters and exceeded 200 for the region-level variance component, which is modest but sufficient for reliable posterior summaries. No divergent transitions were recorded after warmup. Posterior predictive checks (Figure 7) confirmed that the model was capable of reproducing the observed response distribution with reasonable accuracy.
+
+## Model Comparison: D1 vs D2
+
+```{r loo-table}
+if (!is.null(loo_D1_D2)) {
+  loo_show <- loo_D1_D2[, c(1,2,3,8,9)]
+  loo_show[,2] <- round(loo_show[,2], 2)
+  loo_show[,3] <- round(loo_show[,3], 2)
+  loo_show[,4] <- round(loo_show[,4], 1)
+  loo_show[,5] <- round(loo_show[,5], 1)
+  kable(loo_show,
+        col.names = c("Model", "ELPD diff", "SE(diff)", "LOOIC", "SE(LOOIC)"),
+        caption = "LOO-CV comparison of Model D1 (random intercepts) and Model D2 (random intercepts and slopes). ELPD diff is relative to the better-fitting model.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Table 7 shows the LOO-CV comparison. Model D1 is preferred: adding a random slope for deprivation (Model D2) yields $\Delta\text{ELPD} = `r if(!is.null(loo_D1_D2)) round(loo_D1_D2[2,2],2) else "---"`$ ($\text{SE} = `r if(!is.null(loo_D1_D2)) round(loo_D1_D2[2,3],2) else "---"`$), indicating no meaningful improvement in predictive accuracy. This implies that the deprivation effect does not vary substantially across Bolivia's nine regions, and that a common coefficient is adequate. All subsequent results use Model D1.
+
+\newpage 
+
+## Fixed-Effect Estimates
+
+```{r fixef-table}
+if (!is.null(fixef_D1)) {
+  fe_show <- fixef_D1
+  fe_show$Estimate  <- round(fe_show$Estimate, 3)
+  fe_show$Est.Error <- round(fe_show$Est.Error, 3)
+  fe_show$Q2.5      <- round(fe_show$Q2.5, 3)
+  fe_show$Q97.5     <- round(fe_show$Q97.5, 3)
+  fe_show$sig <- ifelse(fe_show$Q2.5 > 0 | fe_show$Q97.5 < 0, "*", "")
+  kable(fe_show,
+        col.names = c("Parameter", "Estimate", "SD", "2.5\\%", "97.5\\%", ""),
+        caption = "Model D1 fixed-effect posterior summaries. The final column flags parameters whose 95\\% credible interval excludes zero.",
+        booktabs = TRUE, linesep = "", escape = FALSE) |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+  }
+```
+
+Table 8 presents the posterior fixed-effect estimates from Model D1. The following parameters have 95% credible intervals that exclude zero:
+
+- Latent deprivation ($\hat{\theta}_z$): $\hat{\beta} = `r fe("theta_z")`$, 95% CI $`r ci("theta_z")`$. A one-standard-deviation increase in latent deprivation is associated with lower log-odds of being in a higher satisfaction category. This is the dominant predictor in magnitude.
+- Income decile: $\hat{\beta} = `r fe("income_z")`$, 95% CI $`r ci("income_z")`$. Higher self-placed income is positively associated with financial satisfaction, independently of the IRT-derived deprivation score.
+- Social trust (group trust): $\hat{\beta} = `r fe("trust_z")`$, 95% CI $`r ci("trust_z")`$. Higher trust in social groups predicts greater financial satisfaction.
+- Education: $\hat{\beta} = `r fe("educ_z")`$, 95% CI $`r ci("educ_z")`$. A modest but reliably positive effect.
+
+Parameters whose credible intervals include zero: age ($\hat{\beta} = `r fe("age_z")`$), sex ($\hat{\beta} = `r fe("sex")`$), social class ($\hat{\beta} = `r fe("soc_class")`$), urban/rural ($\hat{\beta} = `r fe("urban_ruralUrban")`$), institutional confidence ($\hat{\beta} = `r fe("inst_z")`$), and corruption perception ($\hat{\beta} = `r fe("corrupt_z")`$).
+
+The null results for age and sex are consistent with prior WVS-based analyses of Bolivia, where demographic heterogeneity in financial satisfaction is substantially smaller than the economic heterogeneity. The null for urban/rural is perhaps the most noteworthy: it implies that, after adjusting for individual-level deprivation, income, and education, rural and urban Bolivians do not differ meaningfully in financial satisfaction. This is important because it suggests that any raw urban--rural gap in financial satisfaction is largely compositional (driven by the higher rates of deprivation and lower incomes among rural residents) rather than contextual (driven by something about rural living per se). The null for social class is consistent with a finding common in ordinal-scale analyses: when income decile is already included, self-placed social class adds little independent variation. The null for institutional confidence ($\hat{\beta} = `r fe("inst_z")`$, CI $`r ci("inst_z")`$) and corruption ($\hat{\beta} = `r fe("corrupt_z")`$, CI $`r ci("corrupt_z")`$) is consistent with H2: including these institutional variables does not materially change the estimated deprivation coefficient, which remains at $\hat{\beta} = `r fe("theta_z")`$ in the full covariate model. This means the deprivation association is not explained away by institutional attitudes in this sample, though it does not imply those attitudes are unrelated to wellbeing through other pathways not captured here.
+
+```{r fig-ppcheck-d1, fig.cap="Posterior predictive check for Model D1. Each grey line is a simulated Q50 distribution from the posterior; the dark line is the observed distribution. Because Q50 is an ordered categorical outcome, the smoothed density overlay should be read only as a broad visual check of distributional shape, rather than as a detailed category-level diagnostic."}
+if (file.exists("figures/fig7_ppcheck_D1.pdf") &&
+    file.size("figures/fig7_ppcheck_D1.pdf") > 500)
+  include_graphics("figures/fig7_ppcheck_D1.pdf")
+```
+
+```{r fig-coef-d1, fig.cap="Posterior fixed-effect credible intervals for Model D1. Points show posterior means; thick and thin bars show 50\\% and 95\\% credible intervals respectively. Latent deprivation (theta z) and income decile have the largest absolute effects."}
+if (file.exists("figures/fig8_coef_D1.pdf") &&
+    file.size("figures/fig8_coef_D1.pdf") > 500)
+  include_graphics("figures/fig8_coef_D1.pdf")
+```
+
+Figure 7 (posterior predictive check) shows that the model reproduces the observed Q50 distribution reasonably well; slight underdispersion at the tails suggests the proportional-odds constraint may be mildly restrictive at extreme satisfaction levels. Figure 8 plots the coefficient intervals: the dominance of latent deprivation and income decile is visually apparent.
+
+## Regional Variation
+
+```{r fig-region-ranef, fig.cap="Region-level random intercepts from Model D1 with 95\\% credible intervals. All intervals overlap zero substantially, indicating negligible between-department variation in financial satisfaction after adjusting for individual-level predictors."}
+if (file.exists("figures/fig9_region_ranef.pdf") &&
+    file.size("figures/fig9_region_ranef.pdf") > 500)
+  include_graphics("figures/fig9_region_ranef.pdf")
+```
+
+Figure 9 shows the nine department-level random intercepts. All credible intervals overlap zero substantially; the posterior SD of the region random effect is small. This indicates that, once individual-level deprivation, income, and demographic characteristics are controlled, there is no meaningful residual regional inequality in financial satisfaction. The nine departments do not differ systematically in satisfaction above and beyond what is explained by their compositional differences.
+
+## Predicted Probability Profiles
+
+```{r fig-pred-probs, fig.cap="Predicted probability distributions P(Q50 = k) for a typical Bolivian respondent at four deprivation levels: low (minus 1 SD), median (0 SD), high (plus 1 SD), and very high (plus 2 SD). Ribbons show 95\\% credible intervals from 500 posterior draws."}
+if (file.exists("figures/fig13_predicted_probs.pdf") &&
+    file.size("figures/fig13_predicted_probs.pdf") > 500)
+  include_graphics("figures/fig13_predicted_probs.pdf")
+```
+
+To make the log-odds coefficient more interpretable, Figure 10 shows the full predicted probability distribution $\Pr(\text{Q50} = k)$ at four deprivation levels for a typical respondent (all other covariates at their median or modal values). At low deprivation ($-1$ SD), probability mass is concentrated around satisfaction levels 6--8, with the mode near 7. At very high deprivation ($+2$ SD), the distribution shifts downward and becomes flatter, with higher probability assigned to lower satisfaction categories than under the low-deprivation profile. However, substantial probability mass remains around the middle of the scale, especially levels 5--7. This shift corresponds to the log-odds coefficient of $-0.384$: in probability terms, higher deprivation moves the predicted distribution away from upper-middle financial satisfaction and toward lower-to-middle categories, rather than moving the modal response fully into the lowest range.
+
+```{r fig-urban-rural-contrast, fig.cap="Predicted probability distributions for rural versus urban respondents at high deprivation (plus 1.5 SD), all other covariates at median. The distributions are nearly identical, consistent with the null urban--rural interaction result."}
+if (file.exists("figures/fig14_urban_rural_contrast.pdf") &&
+    file.size("figures/fig14_urban_rural_contrast.pdf") > 500)
+  include_graphics("figures/fig14_urban_rural_contrast.pdf")
+```
+
+Figure 11 overlays the predicted distributions for rural and urban respondents at high deprivation ($+1.5$ SD). The distributions are nearly identical, reflecting the null urban--rural interaction finding reported in part 7.
+
+# Sensitivity and Robustness Checks
+
+## Urban--Rural Interaction
+
+```{r interaction-table}
+if (!is.null(int_coefs)) {
+  int_show <- int_coefs
+  int_show$Mean  <- round(int_show$Mean, 3)
+  int_show$SD    <- round(int_show$SD, 3)
+  int_show$Q2.5  <- round(int_show$Q2.5, 3)
+  int_show$Q97.5 <- round(int_show$Q97.5, 3)
+  int_show$Parameter <- c("Latent deprivation (theta z)",
+                           "Urban (vs Rural)",
+                           "Deprivation x Urban interaction")
+  kable(int_show, col.names = c("Parameter","Mean","SD","2.5%","97.5%"),
+        caption = "Model D3 posterior summaries for the latent deprivation effect, urban/rural main effect, and their interaction.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+To test whether the deprivation effect on financial satisfaction differs between rural and urban residents, Model D3 was fitted with a $\hat{\theta}_z \times \text{urban/rural}$ interaction term. Table 9 shows the posterior for the three key parameters. The interaction coefficient is $\hat{\beta}_{\text{int}} = `r if(!is.null(int_coefs)) int_coefs$Mean[int_coefs$Parameter=="b_theta_z:urban_ruralUrban"] else "---"`$ (95% CI $[`r if(!is.null(int_coefs)) int_coefs$Q2.5[int_coefs$Parameter=="b_theta_z:urban_ruralUrban"] else "---"`, `r if(!is.null(int_coefs)) int_coefs$Q97.5[int_coefs$Parameter=="b_theta_z:urban_ruralUrban"] else "---"`]$), which spans zero and is small in magnitude. LOO-CV confirms that D1 is preferred over D3 ($\Delta\text{ELPD} = `r if(!is.null(loo_D1_D3)) round(loo_D1_D3[2,2],3) else "---"`$, SE = `r if(!is.null(loo_D1_D3)) round(loo_D1_D3[2,3],3) else "---"`$). There is no evidence that the association between deprivation and financial satisfaction differs by settlement type.
+
+```{r fig-interaction, fig.cap="Coefficient plot for Model D3: latent deprivation main effect, urban/rural main effect, and their interaction. The deprivation main effect remains negative with a 95\\% credible interval excluding zero; the urban/rural main effect and the interaction term both span zero, confirming no moderation of the deprivation effect by settlement type."}
+if (file.exists("figures/fig12_interaction_coef.pdf") &&
+    file.size("figures/fig12_interaction_coef.pdf") > 500)
+  include_graphics("figures/fig12_interaction_coef.pdf")
+```
+
+Figure 12 plots the posterior credible intervals for all three terms. The interaction interval is centred near zero and spans from approximately $-0.31$ to $+0.36$, providing no clear evidence of systematic urban--rural moderation. However, the interval is still wide relative to the deprivation main effect, so moderate positive or negative moderation cannot be ruled out. The result is therefore best interpreted as inconclusive but not supportive of a strong interaction. The absence of moderation is consistent with H3 from the literature review: deprivation reduces financial satisfaction regardless of urban or rural residence.
+
+\newpage
+
+## Measurement Sensitivity
+
+```{r measurement-table}
+if (!is.null(meas_sens)) {
+  kable(meas_sens,
+        col.names = c("Deprivation measure", "N", "Coefficient", "SE"),
+        caption = "Sensitivity of the deprivation coefficient to alternative operationalisations, including a non-cash index (Q51+Q53+Q55) that excludes Q54 (cash income) to address potential construct overlap with the financial satisfaction outcome. All four measures yield negative, statistically reliable coefficients.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Table 10 compares the deprivation coefficient across four operationalisations: the additive score (4--16), a severe-count measure (0--4 items meeting the 'always' threshold), the latent IRT score ($\hat{\theta}$), and a non-cash index that excludes Q54 ("went without a cash income", range 3--12). The non-cash index directly addresses a potential construct-overlap concern: because financial satisfaction is the primary outcome, one deprivation item (Q54) directly asks about lacking cash income, which risks partially defining the predictor in terms of the outcome domain. The non-cash index coefficient is $\hat{\beta} = -0.164$ (SE = 0.033), which is negative, of comparable magnitude to the full additive score, and statistically reliable ($p < 0.001$). The four operationalisations are on different numerical scales and their magnitudes are not directly comparable; the substantively important finding is that all four yield the same negative direction and reliable effect, confirming that the deprivation--wellbeing association is not driven by construct overlap with the cash-income item.
+
+## Age Non-Linearity
+
+A common finding in wellbeing research is that age has a U-shaped relationship with life satisfaction, with a wellbeing trough in middle age and recovery in later life (Blanchflower and Oswald, 2008). If this pattern applies in Bolivia, modelling age as a linear predictor would be misspecified. To assess this, Model C from the benchmark frequentist specification was refitted with both linear and quadratic age terms.
+
+```{r age-nonlin-table}
+age_nl <- if (file.exists("tables/age_nonlinearity.csv"))
+            read.csv("tables/age_nonlinearity.csv") else NULL
+if (!is.null(age_nl)) {
+  kable(age_nl, col.names = c("Specification", "AIC", "Deprivation coef.", "SE"),
+        caption = "AIC and deprivation coefficient for linear vs quadratic age specifications (Model C). AIC for the quadratic model is higher, indicating no improvement from adding a quadratic age term.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Table 11 shows that the quadratic age model (AIC = `r if(!is.null(age_nl)) round(age_nl$AIC[2],1) else "---"`) fits marginally worse than the linear model (AIC = `r if(!is.null(age_nl)) round(age_nl$AIC[1],1) else "---"`), providing no evidence of a U-shaped age--satisfaction relationship in this sample. The deprivation coefficient is unchanged to three decimal places across both specifications (`r if(!is.null(age_nl)) age_nl[1,3] else "---"` in both cases). Accordingly, age enters all final models as a linear term, and there is no reason to suspect that the deprivation estimate is confounded by non-linear age effects.
+
+## Missing Data Sensitivity
+
+```{r missing-sens-table}
+if (!is.null(miss_sens)) {
+  kable(miss_sens,
+        col.names = c("Analysis", "N", "Estimate", "SE"),
+        caption = "Comparison of the deprivation coefficient under complete-case OLS and multiple imputation (PMM, m = 20 imputations). Estimates are nearly identical, indicating that complete-case analysis does not introduce meaningful selection bias.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Multiple imputation (predictive mean matching, $m = 20$) was conducted on the full sample ($N = 2{,}067$) to assess whether complete-case analysis introduces selection bias. Because re-running 20 imputed datasets through a four-chain Bayesian ordinal model is computationally prohibitive, this sensitivity check uses OLS as a lighter model that can be pooled straightforwardly with Rubin's rules; its purpose is to assess sign and magnitude stability rather than to replicate the full Bayesian analysis. Table 12 compares the OLS deprivation coefficient under complete-case ($N = `r if(!is.null(miss_sens)) miss_sens$N[1] else "---"`$) and imputation ($N = 2{,}067$) analyses. The estimates are nearly identical (`r if(!is.null(miss_sens)) miss_sens$Estimate[1] else "---"` vs `r if(!is.null(miss_sens)) miss_sens$Estimate[2] else "---"`), and the imputation SE is smaller, consistent with the efficiency gain from using the full sample. Complete-case analysis does not appear to be driving the negative deprivation coefficient.
+
+# Outcome Extensions
+
+## Life Satisfaction and Happiness
+
+Model D1 was refitted with two alternative wellbeing outcomes: Q49 (life satisfaction, 1--10) and Q46 (happiness, 1--4). The formula and prior structure were identical to the main model; only the outcome name and the number of threshold parameters changed.
+
+\newpage 
+
+```{r theta-comparison-table}
+if (!is.null(theta_comp)) {
+  tc <- theta_comp
+  tc$mean  <- round(tc$mean, 3)
+  tc$lo_95 <- round(tc$lo_95, 3)
+  tc$hi_95 <- round(tc$hi_95, 3)
+  tc$lo_50 <- round(tc$lo_50, 3)
+  tc$hi_50 <- round(tc$hi_50, 3)
+  tc$outcome <- gsub("\n", " ", tc$outcome)
+  kable(tc[, c("outcome","mean","lo_95","hi_95")],
+        col.names = c("Outcome", "Posterior mean", "2.5%", "97.5%"),
+        caption = "Posterior estimates for the latent deprivation effect across three wellbeing outcomes. All three 95\\% credible intervals exclude zero.",
+        booktabs = TRUE, linesep = "") |>
+    kable_styling(latex_options = c("hold_position"), font_size = 10)
+}
+```
+
+Table 13 compares the posterior estimates for the latent deprivation effect ($\hat{\beta}_{\hat{\theta}_z}$) across all three outcomes. The effect is largest for financial satisfaction ($\hat{\beta} = `r tc_mean("Q50")`$, 95% CI $`r tc_ci("Q50")`$), somewhat smaller for life satisfaction ($\hat{\beta} = `r tc_mean("Q49")`$, 95% CI $`r tc_ci("Q49")`$), and smallest for happiness ($\hat{\beta} = `r tc_mean("Q46")`$, 95% CI $`r tc_ci("Q46")`$). All three credible intervals exclude zero. The attenuation from financial satisfaction to life satisfaction to happiness is consistent with a hierarchical conception of wellbeing: material conditions most directly constrain financial evaluations and exert a diluted but still present influence on more global hedonic assessments.
+
+```{r fig-theta-comp, out.width="70%", fig.align="center", fig.cap="Posterior deprivation coefficients for financial satisfaction (Q50), life satisfaction (Q49), and happiness (Q46). Points show posterior means; thick and thin bars show 50\\% and 95\\% credible intervals. All intervals exclude zero; the effect attenuates from financial to hedonic wellbeing measures."}
+if (file.exists("figures/fig10_theta_comparison.pdf") &&
+    file.size("figures/fig10_theta_comparison.pdf") > 500)
+  include_graphics("figures/fig10_theta_comparison.pdf")
+```
+
+\newpage 
+
+Figure 13 visualises the comparison with 50% and 95% credible intervals. The attenuation pattern is monotonic and consistent with domain-specificity theory; however, this should be treated as suggestive rather than formally established. Formal posterior contrasts between outcome-specific coefficients were not estimated, and the apparent spacing between the intervals in Figure 13 should not be interpreted as a strong inferential test of differences across outcomes. The differences in magnitude should be treated as suggestive and consistent with the theoretical expectation rather than as statistically confirmed.
+
+```{r fig-deprivation-profiles, fig.cap="Response category distributions for the four deprivation items (Q51 food, Q53 medicine, Q54 cash income, Q55 safe shelter). Bars show the proportion of respondents choosing each frequency category (1 = Never, 2 = Rarely, 3 = Sometimes, 4 = Often). Q55 (shelter) has the largest Never proportion; Q54 (cash income) and Q51 (food) show relatively higher proportions of non-zero responses."}
+if (file.exists("figures/fig11_deprivation_profiles.pdf") &&
+    file.size("figures/fig11_deprivation_profiles.pdf") > 500)
+  include_graphics("figures/fig11_deprivation_profiles.pdf")
+```
+
+Figure 14 shows the marginal response distributions across all four deprivation items. The pattern is consistent with the item intercept ordering from the IRT model (Chapter 4, Table 3): Q55 (safe shelter) has the largest proportion of "Never" responses, confirming that shelter insecurity is the rarest form of deprivation in this sample and marks the severe end of the latent scale. Q54 (cash income) and Q51 (food) show higher proportions of non-zero responses, consistent with their role as more commonly experienced deprivation indicators.
+
+# Discussion and Conclusions
+
+## Summary of Findings
+
+This study examined the relationship between material deprivation and subjective wellbeing among Bolivian adults using a two-stage Bayesian approach and WVS Wave 7 data for Bolivia. The principal findings are:
+
+1. **Latent deprivation is the dominant predictor of financial satisfaction.** A one-standard-deviation increase in the IRT-derived deprivation score reduces the log-odds of being in a higher financial satisfaction category by `r abs(fe("theta_z"))` (95% CI `r ci("theta_z")`). This effect is robust to controlling for income decile, education, institutional confidence, and social trust, and survives all sensitivity checks.
+
+2. **Income decile and social trust show positive partial associations with financial satisfaction** after deprivation is held constant. Income decile reflects resources available within a market economy; social trust may capture informal network support or more general life-domain satisfaction spillovers. Both effects are positive and have credible intervals excluding zero.
+
+3. **Institutional confidence, corruption perception, sex, age, and social class have credible intervals spanning zero** in the full Bayesian model. The key result is that the latent deprivation coefficient remains negative after adjustment for income decile, education, social trust, institutional confidence, and corruption perception. Because no otherwise identical Bayesian model excluding the institutional/trust block is estimated, this should be interpreted as evidence of a robust conditional association rather than direct evidence that these variables do not attenuate the deprivation effect.
+
+4. **There is little evidence of meaningful regional heterogeneity in the deprivation effect.** Department-level random intercepts account for negligible variation in financial satisfaction. Allowing the deprivation slope to vary by region did not materially improve fit (Model D2 not preferred over D1 by LOO-CV), and the interaction with urban--rural settlement type was near zero (Model D3). This pattern is consistent with compositional rather than contextual explanations of regional wellbeing differences, though the nine-region structure has limited power to detect moderate heterogeneity.
+
+5. **The effect generalises across wellbeing outcomes but attenuates from financial to hedonic measures.** Financial satisfaction shows the largest deprivation coefficient; happiness the smallest. This attenuation pattern is consistent with adaptive wellbeing theory and with the finding that hedonic measures reflect a broader array of influences beyond economic circumstances.
+
+## Interpretation of Key Findings
+
+**Why financial satisfaction > life satisfaction > happiness?** The deprivation coefficients are negative across all three wellbeing outcomes, indicating that higher latent deprivation is consistently associated with lower reported wellbeing. The posterior mean is largest in magnitude for financial satisfaction, smaller for life satisfaction, and smallest for happiness: $\hat{\beta}=-0.384$ for Q50, $\hat{\beta}=-0.304$ for Q49, and $\hat{\beta}=-0.262$ for Q46. This ordering is theoretically consistent with the domain-specificity hypothesis (Diener et al., 1999): financial satisfaction is the outcome most directly tied to material conditions, while life satisfaction and happiness are broader evaluations shaped by relationships, health, temperament, social belonging, aspirations, and adaptation processes.
+
+However, this attenuation pattern should be interpreted cautiously. The three outcomes are modelled using separate cumulative-logit models, and coefficients from ordinal logit models are scale-dependent across outcomes. In particular, Q50 and Q49 are ten-point satisfaction scales, whereas Q46 is a four-category happiness measure; differences in response scaling, threshold structure, and residual heterogeneity may partly account for the smaller happiness coefficient. Therefore, the decline from $\hat{\beta}=-0.384$ for financial satisfaction to $\hat{\beta}=-0.262$ for happiness should be read as suggestive evidence of domain-specific attenuation, not as formal proof that deprivation has a statistically weaker effect on happiness. The stronger conclusion is that material deprivation has a reliably negative association across all three wellbeing domains, while the apparent ordering of effect sizes is consistent with, but does not by itself confirm, the theoretical expectation that material hardship maps most directly onto financial evaluations.
+
+**Why does social trust remain significant while institutional confidence does not?** Group trust (Q58--Q63) has a reliably positive effect on financial satisfaction ($\hat{\beta} = `r fe("trust_z")`$, CI `r ci("trust_z")`), while institutional confidence (Q68--Q73) and corruption perception are both close to zero with intervals spanning zero. This dissociation may reflect that interpersonal trust --- trust in family, neighbours, and acquaintances --- provides direct material and psychological resources that buffer financial hardship, for example through informal lending, shared resources, and social support networks. By contrast, institutional confidence and corruption perception may operate more on political attitudes than on financial self-assessment. A respondent who believes courts and parliament are corrupt may nonetheless report adequate financial circumstances if their immediate social network is supportive. This interpretation aligns with Helliwell and Putnam's (2004) argument that social capital effects on wellbeing operate primarily through interpersonal rather than institutional channels.
+
+**Why is there negligible regional variation?** Bolivia is widely characterised as having large regional inequalities in poverty and development. The null result for department-level random effects may seem surprising but has at least two explanations. First, once individual-level deprivation, income, and education are controlled, the residual between-department variation in financial satisfaction may be small: regional poverty differences are largely mediated by individual-level economic circumstances rather than operating through some additional regional-level channel. Second, the nine-department random effects structure is estimated with limited precision given the modest within-department N for smaller departments (e.g., Pando has fewer than 100 observations). The credible intervals for regional random effects are wide, consistent with this interpretation. The null result is informative --- it suggests that compositional rather than contextual factors drive regional wellbeing patterns --- but should not be interpreted as establishing precise zero regional effects.
+
+**Construct-overlap sensitivity.** The non-cash index (Q51 + Q53 + Q55, excluding Q54: "went without a cash income") yields a coefficient of $\hat{\beta} = -0.164$ (SE = 0.033), which is negative and statistically reliable. This confirms that the main result does not depend entirely on Q54: the deprivation effect persists when the cash-income item is removed and is identified from food, medicine, and shelter insecurity alone. At the same time, the non-cash index addresses the main construct-overlap concern: the negative association persists when Q54, the cash-income item, is removed. The coefficient for the non-cash index is $\hat{\beta}=-0.164$, compared with $\hat{\beta}=-0.158$ for the full additive score, so the result should not be interpreted as attenuation after excluding Q54. Because the two indices are on different numerical scales, their raw coefficients are not directly comparable. The safer conclusion is that deprivation remains negatively associated with financial satisfaction even when identified only from food, medicine, and shelter insecurity. This is a composition issue rather than a threat to the main finding. The bulk of the deprivation effect is therefore identified from food, medicine, and shelter insecurity alone. Q54 creates a genuine construct-validity concern, not because it invalidates the main result, but because part of its association with financial satisfaction may reflect shared variance between asking about cash income and asking about financial satisfaction. Researchers making claims specifically about non-economic material hardship should treat the non-cash index as the primary specification, with the full four-item index as a secondary check. For the present study, where the research question is about material deprivation broadly construed (including cash-income insecurity), retaining Q54 is defensible, but the potential for partial construct overlap should be acknowledged as a caveat rather than treated as inconsequential.
+
+**Missing-data sensitivity** The OLS coefficients under complete-case ($\hat{\beta} = `r if(!is.null(miss_sens)) miss_sens$Estimate[1] else "---"`$) and multiple imputation ($\hat{\beta} = `r if(!is.null(miss_sens)) miss_sens$Estimate[2] else "---"`$) are similar in magnitude and sign, and the smaller SE under imputation reflects the larger effective sample. This stability is reassuring, but it does not establish that data are missing at random: the MI model assumes MAR conditional on observed covariates, and that assumption is untestable from the data themselves. The comparison demonstrates that the deprivation coefficient is not sensitive to whether missing education values are dropped or imputed under a PMM model; it does not rule out non-ignorable missingness. Additionally, the OLS MI comparison uses a different outcome model from the main Bayesian ordinal analysis and does not directly validate Bayesian coefficient magnitudes.
+
+## Limitations
+
+Several limitations should be noted. First, the analysis is cross-sectional; the observed association between deprivation and wellbeing cannot be given a causal interpretation without longitudinal data or a natural experiment. Second, complete-case analysis was used for the main Bayesian models, with educational attainment having 44.5% missing data; while the OLS multiple imputation sensitivity check provides reassurance about sign and magnitude stability, the two analyses use different outcome models and the imputation model itself carries assumptions. Third, the proportional-odds assumption is violated for income decile in the frequentist benchmark models; this may produce mild bias in Bayesian cumulative logit estimates at extreme response categories. Fourth, the graded response model assumes a unidimensional latent deprivation construct; a multidimensional structure distinguishing food, medical, housing, and income insecurity is possible but untestable with only four items. Fifth, the random-effects structure for region relies on only nine higher-level units; with so few clusters, the posterior for the region-level SD is weakly identified, and the between-department estimates should be interpreted with caution. Sixth, if survey design weights were provided by the WVS for Bolivia, their omission may produce estimates that do not represent the population proportions exactly, though the WVS is designed to approximate a stratified probability sample. Seventh, the analysis employs a two-stage plug-in procedure in which only the posterior mean of each person’s latent deprivation score is carried from the IRT stage into the outcome models. A fully joint model, or a procedure that draws multiple realisations from the posterior of $\hat{\theta}$ and pools inference across them, would more appropriately propagate measurement uncertainty into the deprivation coefficient. Because the second-stage model treats $\hat{\theta}_i$ as observed, the posterior uncertainty around individual latent deprivation scores is ignored, so the credible interval for $\hat{\beta}_{\hat{\theta}_z}$ is likely too narrow. The size of this understatement is not quantified here. Although the GRM showed satisfactory MCMC convergence, with $\hat{R} \leq 1.01$, this diagnostic only indicates that the chains mixed adequately; it does not show that each respondent’s latent deprivation score is estimated with low posterior uncertainty. Assessing the magnitude of this issue would require examining the posterior concentration or reliability of the $\theta_i$ estimates, or fitting a joint model that carries the latent-score uncertainty forward directly.
+
+## Conclusions
+
+Material deprivation is consistently and robustly associated with lower subjective wellbeing in Bolivia across all three outcome measures. The association persists after adjusting for institutional trust, corruption perception, and regional context, and is stable across all sensitivity checks. These observational findings are consistent with the view that material hardship has a robust partial association with subjective wellbeing, though the cross-sectional complete-case design cannot rule out residual confounding or establish the direction of causation. The analytic sample is a complete-case subset with substantial education missingness (44.5%) and should be treated as broadly informative about the Bolivian adult population rather than as a precisely nationally representative estimate. Future longitudinal work or quasi-experimental designs would be needed to assess whether reductions in deprivation translate into wellbeing improvements, and whether policy levers targeting material conditions differ in effectiveness from those targeting institutions or social cohesion.
+
+\newpage
+
+# References
+
+Alkire, S., & Foster, J. (2011). Counting and multidimensional poverty measurement. *Journal of Public Economics, 95*(7-8), 476-487. [https://doi.org/10.1016/j.jpubeco.2010.11.006](https://doi.org/10.1016/j.jpubeco.2010.11.006)
+
+Blanchflower, D. G., & Oswald, A. J. (2008). Is well-being U-shaped over the life cycle? *Social Science & Medicine, 66*(8), 1733–1749. [https://doi.org/10.1016/j.socscimed.2008.01.030](https://doi.org/10.1016/j.socscimed.2008.01.030)
+
+Bürkner, P.-C. (2017). brms: An R package for Bayesian multilevel models using Stan. *Journal of Statistical Software, 80*(1), 1–28. [https://doi.org/10.18637/jss.v080.i01](https://doi.org/10.18637/jss.v080.i01)
+
+Bürkner, P.-C. (2021). Bayesian item response modeling in R with brms and Stan. *Journal of Statistical Software, 100*(5), 1-54. [https://doi.org/10.18637/jss.v100.i05](https://doi.org/10.18637/jss.v100.i05)
+
+Clark, A. E., Flèche, S., Layard, R., Powdthavee, N., & Ward, G. (2018). *The origins of happiness: The science of well-being over the life course*. Princeton University Press.
+
+Corbi, R. B., & Menezes-Filho, N. A. (2006). The empirical determinants of happiness in Brazil. *Brazilian Journal of Political Economy, 26*(4), 518–536.
+
+Deaton, A. (2008). Income, health, and well-being around the world: Evidence from the Gallup World Poll. *Journal of Economic Perspectives, 22*(2), 53-72. [https://doi.org/10.1257/jep.22.2.53](https://doi.org/10.1257/jep.22.2.53)
+
+Diener, E., Sandvik, E., Seidlitz, L., & Diener, M. (1993). The relationship between income and subjective well-being: Relative or absolute? *Social Indicators Research, 28*(3), 195–223. [https://doi.org/10.1007/BF01079018](https://doi.org/10.1007/BF01079018)
+
+Diener, E., Suh, E. M., Lucas, R. E., & Smith, H. L. (1999). Subjective well-being: Three decades of progress. *Psychological Bulletin, 125*(2), 276–302. [https://doi.org/10.1037/0033-2909.125.2.276](https://doi.org/10.1037/0033-2909.125.2.276)
+
+Dolan, P., Peasgood, T., & White, M. (2008). Do we really know what makes us happy? A review of the economic literature on the factors associated with subjective well-being. *Journal of Economic Psychology, 29*(1), 94–122. [https://doi.org/10.1016/j.joep.2007.09.001](https://doi.org/10.1016/j.joep.2007.09.001)
+
+Easterlin, R. A. (1974). Does economic growth improve the human lot? Some empirical evidence. In P. A. David & M. W. Reder (Eds.), *Nations and households in economic growth: Essays in honor of Moses Abramovitz* (pp. 89–125). Academic Press. [https://doi.org/10.1016/B978-0-12-205050-3.50008-7](https://doi.org/10.1016/B978-0-12-205050-3.50008-7)
+
+Easterlin, R. A., Angelescu, L., & Zweig, J. S. (2011). The impact of modern economic growth on urban–rural differences in subjective well-being. *World Development, 39*(12), 2187–2198. [https://doi.org/10.1016/j.worlddev.2011.04.015](https://doi.org/10.1016/j.worlddev.2011.04.015)
+
+Embretson, S. E., & Reise, S. P. (2000). *Item response theory for psychologists*. Lawrence Erlbaum Associates.
+
+Frey, B. S., & Stutzer, A. (2002). What can economists learn from happiness research? *Journal of Economic Literature, 40*(2), 402–435. [https://doi.org/10.1257/002205102320161320](https://doi.org/10.1257/002205102320161320)
+
+Graham, C., & Felton, A. (2006). Inequality and happiness: Insights from Latin America. *Journal of Economic Inequality, 4*(1), 107–122. [https://doi.org/10.1007/s10888-005-9009-1](https://doi.org/10.1007/s10888-005-9009-1)
+
+Graham, C., & Pettinato, S. (2002). *Happiness and hardship: Opportunity and insecurity in new market economies*. Brookings Institution Press.
+
+Haerpfer, C., Inglehart, R., Moreno, A., Welzel, C., Kizilova, K., Diez-Medrano, J., Lagos, M., Norris, P., Ponarin, E., & Puranen, B. (Eds.). (2022). *World Values Survey Wave 7 (2017–2022) cross-national data-set* [Data set]. World Values Survey Association. [https://doi.org/10.14281/18241.18](https://doi.org/10.14281/18241.18)
+
+Helliwell, J. F., & Putnam, R. D. (2004). The social context of well-being. *Philosophical Transactions of the Royal Society B: Biological Sciences, 359*(1449), 1435–1446. [https://doi.org/10.1098/rstb.2004.1522](https://doi.org/10.1098/rstb.2004.1522)
+
+Liberato, A. S. Q., Pomeroy, C., & Fennell, D. (2006). Well-being outcomes in Bolivia: Accounting for the effects of ethnicity and regional location. *Social Indicators Research, 76*(2), 233–262. [https://doi.org/10.1007/s11205-005-1098-5](https://doi.org/10.1007/s11205-005-1098-5)
+
+Ott, J. (2010). Good governance and happiness in nations: Technical quality precedes democracy and quality beats size. *Journal of Happiness Studies, 11*(3), 353–368. [https://doi.org/10.1007/s10902-009-9144-7](https://doi.org/10.1007/s10902-009-9144-7)
+
+Rojas, M. (2011). Poverty and psychological distress in Latin America. *Journal of Economic Psychology, 32*(2), 206–217. [https://doi.org/10.1016/j.joep.2010.01.014](https://doi.org/10.1016/j.joep.2010.01.014)
+
+Sen, A. (1999). *Development as freedom*. Oxford University Press.
+
+Senik, C. (2004). When information dominates comparison: Learning from Russian subjective panel data. *Journal of Public Economics, 88*(9–10), 2099–2123. [https://doi.org/10.1016/S0047-2727(03)00066-5](https://doi.org/10.1016/S0047-2727%2803%2900066-5)
+
+Stevenson, B., & Wolfers, J. (2008). Economic growth and subjective well-being: Reassessing the Easterlin paradox. *Brookings Papers on Economic Activity, 2008*(1), 1–87. [https://doi.org/10.1353/eca.0.0001](https://doi.org/10.1353/eca.0.0001)
+
+World Bank. (2022). *Bolivia: Poverty and equity brief*. World Bank Group.
+
+\newpage
+
+# Appendix 
+
+
